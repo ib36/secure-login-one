@@ -1,0 +1,662 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Secure Login One — Stateless Asymmetric Auth (ECDH P-256)</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f172a'/%3E%3Cpath d='M32 10 L50 18 V32 C50 43.5 42.3 52.2 32 55 C21.7 52.2 14 43.5 14 32 V18 Z' fill='%231e293b' stroke='%233b82f6' stroke-width='3.5' stroke-linejoin='round'/%3E%3Crect x='24' y='30' width='16' height='13' rx='3' fill='%236ee7b7'/%3E%3Cpath d='M27 30 V25 A5 5 0 0 1 37 25 V30' fill='none' stroke='%236ee7b7' stroke-width='3' stroke-linecap='round'/%3E%3Ccircle cx='32' cy='36.5' r='2' fill='%230f172a'/%3E%3C/svg%3E">
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --card-deep: #0f172a;
+      --border: #334155;
+      --border-active: #94a3b8;
+      --divider: #475569;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --primary: #3b82f6;
+      --act: #0d9488;
+      --act-hover: #0f766e;
+      --cam: #eab308;
+      --cam-hover: #ca8a04;
+      --green: #34d399;
+      --amber: #fbbf24;
+      --red: #f87171;
+      --eye-safe: #6ab897;
+      --eye-open: #d48b94;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0 auto;
+      max-width: 580px;
+      padding: 20px 14px 36px;
+      background: var(--bg);
+      color: var(--text);
+      font: 15px/1.5 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    hr.sec-divider {
+      border: 0;
+      height: 1px;
+      background: var(--divider);
+      margin: 20px 0;
+      opacity: 0.65;
+    }
+
+    [hidden] { display: none !important; }
+    [hidden] + hr.sec-divider { display: none !important; }
+
+    h1 {
+      font-size: 1.24rem;
+      font-weight: 700;
+      margin: 0;
+      color: var(--text);
+      letter-spacing: -0.015em;
+    }
+
+    h2 {
+      font-size: 1rem;
+      font-weight: 700;
+      margin: 0;
+      color: var(--text);
+    }
+
+    p, li {
+      margin: 4px 0 10px;
+      color: var(--muted);
+      font-size: 0.86rem;
+      line-height: 1.5;
+    }
+
+    ul {
+      margin: 6px 0 0;
+      padding-left: 18px;
+    }
+
+    section {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+    }
+
+    .top-head,
+    .sec-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding-bottom: 12px;
+      margin-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .head-actions {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .btn-mini {
+      width: auto;
+      margin-top: 0;
+      padding: 6px 10px;
+      font-size: 0.78rem;
+      min-height: 32px;
+      background: var(--card-deep);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+
+    .btn-mini:hover {
+      border-color: var(--muted);
+      background: #162032;
+    }
+
+    .pill {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: var(--card-deep);
+      border: 1px solid var(--border);
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: #cbd5e1;
+      white-space: nowrap;
+    }
+
+    .pill.ttl {
+      border-color: var(--amber);
+      color: #fde68a;
+    }
+
+    label {
+      display: block;
+      margin-top: 12px;
+      font-size: 0.83rem;
+      font-weight: 600;
+      color: #e2e8f0;
+    }
+
+    input, select, textarea, button {
+      font: inherit;
+      width: 100%;
+      padding: 10px 11px;
+      margin-top: 4px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--card-deep);
+      color: var(--text);
+    }
+
+    input[readonly], textarea[readonly] {
+      background: #162032;
+      color: #cbd5e1;
+      opacity: 0.92;
+    }
+
+    input::placeholder, textarea::placeholder {
+      color: #64748b;
+    }
+
+    input:focus, select:focus, textarea:focus {
+      outline: none;
+      border-color: var(--primary);
+    }
+
+    input.mono, textarea.mono {
+      font-family: var(--mono);
+      font-size: 0.8rem;
+    }
+
+    input.code-in {
+      font-family: var(--mono);
+      text-transform: uppercase;
+      letter-spacing: 3px;
+      text-align: center;
+      font-size: 1.05rem;
+      font-weight: 700;
+    }
+
+    button {
+      background: var(--act);
+      border-color: var(--act);
+      color: #ffffff;
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 0.88rem;
+      margin-top: 12px;
+      min-height: 42px;
+      transition: opacity 0.15s, border-color 0.15s, background 0.15s;
+    }
+
+    button:hover { background: var(--act-hover); border-color: var(--act-hover); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    button.alt {
+      background: var(--card-deep);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+
+    button.alt:hover { border-color: var(--muted); background: #162032; }
+
+    button.cam-btn {
+      background: var(--cam);
+      border-color: var(--cam);
+      color: #0f172a;
+      font-weight: 700;
+    }
+
+    button.cam-btn:hover {
+      background: var(--cam-hover);
+      border-color: var(--cam-hover);
+    }
+
+    button.mode-btn {
+      background: var(--card-deep);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      font-weight: 600;
+    }
+
+    button.mode-btn:hover {
+      background: #162032;
+      border-color: #64748b;
+      color: var(--text);
+    }
+
+    button.mode-btn.mode-active {
+      background: #162032;
+      color: var(--text);
+      border: 1.5px solid var(--border-active);
+    }
+
+    .seed-line {
+      display: flex;
+      flex-wrap: nowrap;
+      align-items: stretch;
+      gap: 6px;
+      margin-top: 4px;
+    }
+
+    .seed-line input {
+      flex: 1 1 auto;
+      min-width: 0;
+      margin-top: 0;
+    }
+
+    .seed-line button {
+      flex: 0 0 46px;
+      width: 46px;
+      min-width: 46px;
+      margin-top: 0;
+      padding: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    #btnToggleD2Seed.eye-safe {
+      color: var(--eye-safe);
+      border-color: rgba(106, 184, 151, 0.45);
+    }
+
+    #btnToggleD2Seed.eye-open {
+      color: var(--eye-open);
+      border-color: rgba(212, 139, 148, 0.55);
+    }
+
+    .two-btn-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-top: 12px;
+      align-items: stretch;
+    }
+
+    .two-btn-grid button {
+      margin-top: 0;
+      padding: 9px 8px;
+      font-size: 0.84rem;
+      height: 100%;
+    }
+
+    .browser-box {
+      background: #0b1120;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      margin-top: 12px;
+    }
+
+    .reg-verify-box {
+      background: rgba(251, 191, 36, 0.08);
+      border: 1.5px solid var(--amber);
+      border-radius: 10px;
+      padding: 12px;
+      margin-top: 12px;
+    }
+
+    .reg-verify-box .reg-warn-title {
+      font-size: 0.8rem;
+      font-weight: 700;
+      color: #fde68a;
+      margin: 0 0 6px;
+    }
+
+    .qr-stage {
+      display: grid;
+      grid-template-columns: 128px 1fr;
+      gap: 12px;
+      align-items: center;
+    }
+
+    .qr-visual {
+      width: 128px;
+      height: 128px;
+      background: #ffffff;
+      padding: 7px;
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .qr-grid {
+      display: grid;
+      grid-template-columns: repeat(13, 7px);
+      gap: 2px;
+      justify-content: center;
+    }
+
+    .qr-cell {
+      width: 7px;
+      height: 7px;
+      background: #0f172a;
+      border-radius: 1px;
+    }
+
+    .qr-cell.w {
+      background: #ffffff;
+    }
+
+    details {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      background: #162032;
+    }
+
+    summary {
+      cursor: pointer;
+      font-size: 0.86rem;
+      font-weight: 600;
+      color: #e2e8f0;
+      list-style: none;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    summary::-webkit-details-marker { display: none; }
+    summary::after { content: "▾"; color: var(--muted); flex-shrink: 0; }
+    details[open] summary::after { content: "▴"; }
+
+    .srv-url-line {
+      margin: 8px 0 6px;
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      color: #93c5fd;
+      word-break: break-all;
+    }
+
+    .db-list {
+      font-family: var(--mono);
+      font-size: 0.76rem;
+      background: var(--card-deep);
+      padding: 10px;
+      border-radius: 6px;
+      margin-top: 6px;
+      border: 1px solid var(--border);
+      max-height: 160px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      word-break: break-all;
+      color: #cbd5e1;
+    }
+
+    .msg-box {
+      background: var(--card-deep);
+      border: 1.5px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 14px;
+      font-size: 0.86rem;
+      line-height: 1.5;
+      color: var(--text);
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+
+    .msg-box.ok {
+      border-color: var(--green);
+      box-shadow: 0 0 0 1px rgba(52, 211, 153, 0.2);
+    }
+
+    .msg-box.wrn {
+      border-color: var(--amber);
+      box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.22);
+    }
+
+    .msg-box.err {
+      border-color: var(--red);
+      box-shadow: 0 0 0 1px rgba(248, 113, 113, 0.25);
+    }
+
+    #d2Section.phone-box {
+      background: #090d16;
+      border: 2px solid #475569;
+      border-radius: 16px;
+      padding: 18px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    }
+
+    .big-code {
+      font-family: var(--mono);
+      font-size: 1.5rem;
+      font-weight: 800;
+      letter-spacing: 4px;
+      text-align: center;
+      padding: 12px;
+      margin-top: 10px;
+      background: #0f172a;
+      border: 1.5px solid var(--green);
+      border-radius: 8px;
+      color: #6ee7b7;
+    }
+
+    .big-code.blocked {
+      border: 1.5px solid var(--red);
+      color: var(--red);
+      letter-spacing: 1.2px;
+      font-size: 1rem;
+    }
+
+    footer {
+      text-align: center;
+      padding-top: 2px;
+    }
+
+    footer a {
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 0.88rem;
+      font-weight: 600;
+    }
+
+    footer a:hover {
+      text-decoration: underline;
+      color: var(--text);
+    }
+
+    @media (max-width: 480px) {
+      .qr-stage { grid-template-columns: 1fr; }
+      .qr-visual { margin: 0 auto; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- HEADER -->
+  <section id="controlSection">
+    <div class="top-head" style="margin-bottom:8px;">
+      <h1>Secure Login One</h1>
+      <button type="button" class="btn-mini" id="btnResetDemo">↻ Reset Demo</button>
+    </div>
+    <p style="margin:0;">
+      Passwordless, zero-secrets server login · Stateless offline authenticator <strong>D2</strong> · Origin-bound <strong>ECDH P-256 + ECIES</strong>.
+    </p>
+  </section>
+
+  <hr class="sec-divider">
+
+  <!-- BLOCK 1: SERVER INTERNAL DATA -->
+  <section id="serverSection">
+    <details id="detServerDb">
+      <summary><span>🗄️ Server Internal Data <span id="lblSrvTag">1 (S1)</span></span></summary>
+      <div class="srv-url-line">Server URL: <span id="lblInspectorUrl">https://bank.example</span></div>
+      <div class="db-list" id="s1Inspector"></div>
+    </details>
+  </section>
+
+  <hr class="sec-divider">
+
+  <!-- BLOCK 2: WEB BROWSER (D1) -->
+  <section id="browserSection">
+    <div class="sec-head">
+      <h2>🌐 Web Browser (D1)</h2>
+      <div class="head-actions">
+        <span class="pill ttl" id="ttlBadge" hidden>60s</span>
+        <span class="pill">Origin Witness</span>
+      </div>
+    </div>
+
+    <label style="margin-top:0;">Website URL (read directly by D1, never trusted from server)
+      <select id="d1Origin">
+        <option value="https://bank.example" selected>S1 · https://bank.example (Bank · with users)</option>
+        <option value="https://mail.example">S2 · https://mail.example (Mail · empty server)</option>
+        <option value="https://bank-phish.example">S3 · https://bank-phish.example (🚨 Phishing Relay)</option>
+        <option value="http://bank.example">S4 · http://bank.example (🚨 Unencrypted HTTP)</option>
+      </select>
+    </label>
+
+    <label>Username
+      <select id="d1UserSelect"></select>
+    </label>
+
+    <div class="two-btn-grid">
+      <button type="button" class="mode-btn mode-active" id="btnShowLogin">🔑 Sign In</button>
+      <button type="button" class="mode-btn" id="btnShowRegister">📝 Register</button>
+    </div>
+
+    <!-- SIGN IN PANEL -->
+    <div id="d1LoginPanel" class="browser-box" hidden>
+      <div class="qr-stage">
+        <div class="qr-visual">
+          <div id="qrVisual" class="qr-grid"></div>
+        </div>
+        <div>
+          <label style="margin-top:0;">Challenge QR (D1 Origin + Username + Ephemeral Key + Cipher)</label>
+          <textarea id="d1QrOut" class="mono" rows="4" readonly></textarea>
+        </div>
+      </div>
+
+      <button type="button" class="cam-btn" id="btnScanToD2">📷 Simulate Camera (send QR to D2)</button>
+
+      <label>8-character challenge code decrypted on D2
+        <input id="d1CodeIn" class="code-in" maxlength="8" placeholder="--------" autocomplete="off" spellcheck="false">
+      </label>
+      <button type="button" id="btnVerifyLogin">Submit Answer</button>
+    </div>
+
+    <!-- REGISTER PANEL -->
+    <div id="d1RegisterPanel" class="browser-box" hidden>
+      <label style="margin-top:0;">New username (3–24 chars: a-z, 0-9, and _ only)
+        <input id="regUser" maxlength="24" placeholder="e.g. anna_01" autocomplete="off" spellcheck="false">
+      </label>
+      <label>ECDH P-256 Public Key (generated offline on D2)
+        <textarea id="regPubKey" class="mono" rows="3" maxlength="600" placeholder="Paste the Public Key JWK from D2 here..."></textarea>
+      </label>
+      <button type="button" id="btnConfirmRegister">Confirm Server Registration</button>
+    </div>
+  </section>
+
+  <hr class="sec-divider">
+
+  <!-- BLOCK 3: MESSAGES (BETWEEN D1 AND D2) -->
+  <section id="messageSection">
+    <div id="statusBar" class="msg-box ok">
+      👆 Pick a site and user above and click <strong>Sign In</strong>, or click <strong>Register</strong> to create a new account from D2.
+    </div>
+  </section>
+
+  <hr class="sec-divider">
+
+  <!-- BLOCK 4: OFFLINE AUTHENTICATOR D2 -->
+  <section id="d2Section" class="phone-box">
+    <div class="sec-head">
+      <h2>📱 Offline Authenticator (D2)</h2>
+      <span class="pill">0 Stored Secrets · Stateless</span>
+    </div>
+    <p>Your 12 words and P-256 keys are derived in RAM here. After each action, D2 wipes both the seed and private key from memory.</p>
+
+    <label style="margin-top:0;">Your 12 BIP-39 words (on paper, never stored on D2)</label>
+    <div class="seed-line">
+      <input id="d2Seed" type="password" class="mono" maxlength="300" placeholder="Type words or use buttons..." autocomplete="off" spellcheck="false">
+      <button type="button" class="alt eye-safe" id="btnToggleD2Seed" title="Show or hide seed words" aria-label="Show or hide seed words">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+          <circle cx="12" cy="12" r="3"></circle>
+        </svg>
+      </button>
+    </div>
+
+    <div class="two-btn-grid" style="margin-top:8px;">
+      <button type="button" class="alt" id="btnFillDemoSeed">📝 Demo Seed</button>
+      <button type="button" class="alt" id="btnNewRandomSeed">🎲 New 12 Words</button>
+    </div>
+
+    <div class="two-btn-grid" style="margin-top:14px;">
+      <button type="button" class="mode-btn mode-active" id="tabD2Login">🔑 Decrypt Login</button>
+      <button type="button" class="mode-btn" id="tabD2Register">📝 Create Account</button>
+    </div>
+
+    <!-- D2 TAB 1: DECRYPT LOGIN -->
+    <div id="panelD2Login">
+      <label>Scanned QR payload (from D1 above)
+        <textarea id="d2QrIn" class="mono" rows="3" maxlength="2048" placeholder="Use the yellow camera button on D1..."></textarea>
+      </label>
+      <button type="button" id="btnDecryptD2" disabled>Derive P-256 Private Key in RAM &amp; Decrypt</button>
+
+      <div id="d2LoginOutput" style="margin-top:12px;" hidden>
+        <div id="d2VerifyBanner" class="msg-box ok"></div>
+        <div id="d2CodeBox" class="big-code">--------</div>
+        <button type="button" class="alt" id="btnCopyCodeToD1" hidden>📋 Copy Code to D1 (👆 Above)</button>
+      </div>
+    </div>
+
+    <!-- D2 TAB 2: CREATE ACCOUNT (PUBLIC KEY DERIVATION) -->
+    <div id="panelD2Register" hidden>
+      <div class="reg-verify-box">
+        <p class="reg-warn-title">⚠️ Carefully verify the Website and Username before creating your account:</p>
+        <label style="margin-top:6px;">Website to register (HTTPS origin)
+          <select id="d2RegOrigin">
+            <option value="https://bank.example">https://bank.example</option>
+            <option value="https://mail.example" selected>https://mail.example</option>
+          </select>
+        </label>
+        <label>Username to register (3–24 chars: a-z, 0-9, and _ only)
+          <input id="d2RegUser" maxlength="24" placeholder="e.g. anna_01" autocomplete="off" spellcheck="false">
+        </label>
+      </div>
+
+      <button type="button" id="btnD2GenPub">Derive P-256 Public Key on D2</button>
+
+      <div id="d2PubOutput" style="margin-top:12px;" hidden>
+        <label style="margin-top:0;">Generated Public Key (Private key already wiped from RAM)</label>
+        <textarea id="d2PubOutText" class="mono" rows="3" readonly></textarea>
+        <button type="button" class="alt" id="btnCopyPubToD1">📋 Copy Public Key to D1 (👆 Above)</button>
+      </div>
+    </div>
+  </section>
+
+  <hr class="sec-divider">
+
+  <!-- PROTOCOL PRINCIPLES -->
+  <section id="architectureSection">
+    <div class="sec-head">
+      <h2>📘 Protocol Principles</h2>
+    </div>
+    <ul>
+      <li><strong>Never-Never:</strong> Private keys are generated offline on <strong>D2</strong> and never touch server <strong>Sn</strong> or browser <strong>D1</strong>.</li>
+      <li><strong>100% Stateless D2:</strong> Zero secrets saved to disk; seed and private key live in RAM for milliseconds only.</li>
+      <li><strong>Cryptographic anti-phishing:</strong> D1 injects its real origin into the QR; on a fake site, D2 derives a different P-256 key and HKDF + AES-GCM fail automatically.</li>
+      <li><strong>Strict server validation:</strong> The server rejects duplicate usernames, rejects accidental private keys, and mathematically verifies that every public key lies on the NIST P-256 curve.</li>
+    </ul>
+  </section>
+
+  <hr class="sec-divider">
+
+  <footer>
+    <a href="https://github.com/ib36/secure-login-one" target="_blank" rel="noopener noreferrer">View Source on GitHub</a>
+  </footer>
+
+  <script src="wordlist-en.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
