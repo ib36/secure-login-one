@@ -1,3 +1,5 @@
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25820972.svg)](https://doi.org/10.5281/zenodo.25820972)
+
 # Secure Login One
 
 **Passwordless asymmetric authentication and server-secretless 2FA featuring a zero-knowledge server (`Sn`) and a 100% stateless offline authenticator (`D2`) powered by origin-bound `ECDH P-256 + ECIES`.**
