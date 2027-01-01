@@ -1,4 +1,4 @@
-# Secure Login One — Protocol Specification & Pseudocode (v1.0.0)
+# Secure Login One — Protocol Specification & Pseudocode (v1.1.0)
 
 > **Note:** This document is the formal functional and cryptographic specification for **Secure Login One** (`https://github.com/ib36/secure-login-one`), aligned with the live self-contained prototype at [https://ib36.github.io/secure-login-one](https://ib36.github.io/secure-login-one) (`index.html`, `app.js`, and `wordlist-en.js`), inspired by the *Never-Never* concept from [harmotus/secure-login-one](https://github.com/harmotus/secure-login-one).
 
@@ -8,7 +8,7 @@
 
 | Actor | Role & Scope | What It Stores | What It NEVER Knows / Stores |
 | :--- | :--- | :--- | :--- |
-| **`D2`** (Offline Stateless Authenticator) | Air-gapped device (camera + screen + RAM-only crypto engine). Derives keys on the fly from the user's 12-word BIP-39 phrase. | **0 bytes persistently.** Nothing is written to disk between sessions. Seed and derived private keys exist in RAM for milliseconds only. | Retains no seed words, private keys, or domain lists after completing an operation. |
+| **`D2`** (Offline Stateless Authenticator) | Air-gapped device (camera + screen + RAM-only crypto engine). Derives keys on the fly from the user's 12-word BIP-39 phrase. | **0 bytes persistently.** Nothing is written to disk between sessions. Seed and derived private keys are used in RAM only. | Retains no seed words, private keys, or domain lists after completing an operation. |
 | **`D1`** (Online Browser / Origin Witness) | Untrusted online client/browser tab. Reads the real active tab `window.location.origin` directly and bundles it with `Sn`'s challenge into a unified QR. | Active session state only; clears QR, challenge payload, and input fields from screen and memory immediately upon response submission. | Never sees the user's BIP-39 seed or ECDH private keys. |
 | **`Sn`** (Blind Zero-Secrets Server) | Authentication server (`S1`, `S2`, etc.). Isolates accounts per `origin \| username`. | Only valid EC NIST P-256 **Public Keys** (`{ kty, crv, x, y }`) per username, plus ephemeral single-use login challenges (`60s` TTL). | Never sees seed phrases, private keys, shared secrets, passwords, or password hashes. |
 
@@ -17,11 +17,12 @@
 ## 2. Core Security Rules
 
 1. **Never-Never model:** Private keys are generated strictly offline on **`D2`** and **never** touch server **`Sn`** or online browser **`D1`**.
-2. **100% Stateless `D2`:** `D2` stores zero secrets on disk. Every keypair is deterministically reconstructed in RAM from `(Seed + origin + username)` and wiped immediately after use.
+2. **100% Stateless `D2`:** `D2` stores zero secrets on disk. Every keypair is deterministically reconstructed in RAM from `(Seed + origin + username)` and its references are dropped after use (JavaScript cannot guarantee physical memory erasure).
 3. **Browser-witnessed origin binding (Cryptographic anti-phishing):**
    - Unencrypted `http://` pages are rejected immediately by `D1`.
    - `D1` injects the active browser tab's true `origin` into the QR—never trusting an origin string claimed by the server.
-   - On a phishing domain (`S3`), `D2` derives a different P-256 private scalar for the fake origin, causing ECDH, HKDF `info`, and AES-GCM `AAD` to fail automatically without any domain blacklist.
+   - On a phishing domain (`S3`), `D2` derives a different P-256 private scalar for the fake origin, causing ECDH, HKDF `info`, and AES-GCM `AAD` to fail without any domain blacklist.
+   - **Condition:** the user scans only QR codes shown by a trusted `D1` interface, never one drawn inside a web page. A page can draw its own QR claiming a legitimate origin; cryptography alone does not block that.
 4. **Strict server validation & anti-takeover:**
    - Usernames must match `^[a-z0-9_]{3,24}$` (lowercase `a-z`, `0-9`, and `_` only, preventing dot/hyphen homograph tricks).
    - Registration strictly rejects duplicate usernames (no overwriting or deleting existing accounts).
@@ -36,7 +37,9 @@ All client- and server-side cryptography in the prototype uses the native **Web 
 
 1. **Root Entropy (BIP-39 English Mnemonic):**
    - Standard 2048-word English BIP-39 wordlist (`wordlist-en.js`, `BIP39_EN`).
-   - 12 uniformly random words provide `12 × log2(2048) = 132 bits` of entropy (exceeding NIST P-256's 128-bit security level).
+   - 12 words encode `128 bits` of random entropy plus a `4-bit` SHA-256 checksum (standard BIP-39).
+   - `D2` rejects words outside the list and phrases with a wrong checksum (catches most typos, about 15/16 of random substitutions).
+   - If the 2048-word list does not load, the demo is disabled.
 
 2. **Deterministic ECDH P-256 Key Derivation (`deriveP256FromSeed`):**
 ```text
@@ -109,9 +112,10 @@ Before accepting any registration, `Sn` enforces:
 2. On D2 (Offline Authenticator · Create Account):
      - User enters/generates 12 BIP-39 words, verifies the exact HTTPS `origin` and desired `username`
        (highlighted with an explicit visual warning box to prevent registering on a wrong site/user).
-     - D2 validates `username` against `^[a-z0-9_]{3,24}$`.
+     - D2 validates the BIP-39 checksum and `username` against `^[a-z0-9_]{3,24}$`.
+     - If `origin` or `username` changes afterwards, the derived public key is discarded.
      - D2 runs `deriveP256FromSeed(seed, origin, username)` -> `{ privKey, publicJwk }`.
-     - D2 immediately sets `privKey = null`, wipes seed input from screen/RAM, and outputs ONLY `publicJwk`.
+     - D2 drops `privKey`, clears the seed input, and outputs ONLY `publicJwk`.
 
 3. Transfer & Server Storage (D2 -> D1 -> Sn):
      - User copies `username` and `publicJwk` into D1's Register form and submits to `Sn`.
@@ -145,9 +149,9 @@ Before accepting any registration, `Sn` enforces:
      - D2 runs `deriveP256FromSeed(seed, qr.origin, qr.user)` in RAM -> `{ privKey }`.
      - D2 computes `sharedBits = ECDH(privKey, qr.epk)`, immediately drops `privKey = null`,
        derives `aesKey` via HKDF, and attempts AES-GCM decryption (`AAD = qr.origin + "|" + qr.user`).
-     - D2 immediately wipes `seed` and `qr` from screen and memory regardless of success or failure.
+     - D2 clears `seed` and `qr` from the UI regardless of success or failure.
      - IF `qr.origin` was a phishing site (e.g., S3 relaying S1's challenge):
-         AES-GCM authentication FAILS automatically -> "ORIGIN MISMATCH · BLOCKED".
+         AES-GCM authentication FAILS -> "DECRYPTION FAILED" (wrong seed, username, or origin mismatch).
      - ELSE:
          D2 displays the 8-character code.
 
@@ -167,4 +171,4 @@ The live demo at `https://ib36.github.io/secure-login-one` runs 100% locally in 
 
 - **Pre-configured servers:** `S1` (`https://bank.example`) is pre-seeded with `alex_personal` and `alex_work` from a random session `Demo Seed` for immediate login testing; `S2` (`https://mail.example`) starts empty (`0` users) to test fresh registration; `S3` (`https://bank-phish.example`) simulates a live Phishing Relay forwarding challenges from `S1`; `S4` (`http://bank.example`) demonstrates strict unencrypted HTTP blocking.
 - **Demo convenience helpers:** `Demo Seed` (simulates the user's offline paper backup without storing it inside `D2`), `Simulate Camera`, `Server Internal Data` inspector, and `Reset Demo` exist exclusively for single-tab evaluation.
-- **Production deployment:** In production, `D2` runs on a dedicated air-gapped device (or offline PWA/app) with a real camera scanner, `D1` is a minimal browser extension reading `window.location.origin` to render a real scannable QR code, and `Sn` runs behind TLS storing Public Keys in a standard database.
+- **Production deployment:** In production, `D2` runs on a dedicated air-gapped device (or offline PWA/app) with a real camera scanner, `D1` is a minimal browser extension reading `window.location.origin` to render a real scannable QR code inside its own popup, and `Sn` runs behind TLS storing Public Keys in a standard database.

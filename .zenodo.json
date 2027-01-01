@@ -2,7 +2,7 @@
   "title": "Secure Login One: Passwordless, Stateless ECDH P-256 Authentication with Origin-Bound Anti-Phishing",
   "description": "<p><strong>Secure Login One</strong> is a passwordless authentication and server-secretless 2FA architecture built on the <em>Never-Never</em> principle: private keys never touch servers (Sn) or online browsers (D1).</p><p>This v1.0.0 release includes the formal protocol specification (PSEUDOCODE.md), threat model and hardening roadmap (README.md), and a self-contained Web Crypto API prototype featuring 100% stateless deterministic ECDH P-256 key derivation on offline D2 (from 12 BIP-39 words), ECIES challenge encryption (HKDF-SHA256 + AES-256-GCM with AAD), browser-witnessed origin binding, and strict NIST P-256 public key validation on the server.</p><p>Live interactive demo: <a href=\"https://ib36.github.io/secure-login-one\">https://ib36.github.io/secure-login-one</a></p>",
   "upload_type": "software",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "license": "MIT",
   "language": "eng",
   "creators": [

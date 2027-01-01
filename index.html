@@ -531,6 +531,7 @@
           <div id="qrVisual" class="qr-grid"></div>
         </div>
         <div>
+          <p style="margin:0 0 6px;">Illustrative preview, not a scannable QR. The real payload is the JSON below.</p>
           <label style="margin-top:0;">Challenge QR (D1 Origin + Username + Ephemeral Key + Cipher)</label>
           <textarea id="d1QrOut" class="mono" rows="4" readonly></textarea>
         </div>
@@ -573,7 +574,7 @@
       <h2>📱 Offline Authenticator (D2)</h2>
       <span class="pill">0 Stored Secrets · Stateless</span>
     </div>
-    <p>Your 12 words and P-256 keys are derived in RAM here. After each action, D2 wipes both the seed and private key from memory.</p>
+    <p>Your 12 words and P-256 keys are derived in RAM here. After each action, D2 clears the seed field and drops its key references (JavaScript cannot guarantee memory erasure).</p>
 
     <label style="margin-top:0;">Your 12 BIP-39 words (on paper, never stored on D2)</label>
     <div class="seed-line">
@@ -628,7 +629,7 @@
       <button type="button" id="btnD2GenPub">Derive P-256 Public Key on D2</button>
 
       <div id="d2PubOutput" style="margin-top:12px;" hidden>
-        <label style="margin-top:0;">Generated Public Key (Private key already wiped from RAM)</label>
+        <label style="margin-top:0;">Generated Public Key (Private key not shown or stored)</label>
         <textarea id="d2PubOutText" class="mono" rows="3" readonly></textarea>
         <button type="button" class="alt" id="btnCopyPubToD1">📋 Copy Public Key to D1 (👆 Above)</button>
       </div>
@@ -644,8 +645,8 @@
     </div>
     <ul>
       <li><strong>Never-Never:</strong> Private keys are generated offline on <strong>D2</strong> and never touch server <strong>Sn</strong> or browser <strong>D1</strong>.</li>
-      <li><strong>100% Stateless D2:</strong> Zero secrets saved to disk; seed and private key live in RAM for milliseconds only.</li>
-      <li><strong>Cryptographic anti-phishing:</strong> D1 injects its real origin into the QR; on a fake site, D2 derives a different P-256 key and HKDF + AES-GCM fail automatically.</li>
+      <li><strong>100% Stateless D2:</strong> Zero secrets saved to disk; seed and private key are never saved; they are used in RAM only.</li>
+      <li><strong>Origin-bound anti-phishing:</strong> D1 puts its real origin into the QR; on a fake site, D2 derives a different P-256 key and decryption fails. This holds only if you scan QR codes shown by a trusted D1, never one drawn inside a web page.</li>
       <li><strong>Strict server validation:</strong> The server rejects duplicate usernames, rejects accidental private keys, and mathematically verifies that every public key lies on the NIST P-256 curve.</li>
     </ul>
   </section>

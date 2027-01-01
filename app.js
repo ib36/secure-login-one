@@ -35,6 +35,8 @@ const SERVER_LABELS = {
 let activeChallenge = null; // { origin, user, code, expiresAt }
 let ttlInterval = null;
 let demoPaperWords = "";
+let derivedKey = null; // { origin, user } of the public key shown on D2
+let pastedUser = null; // username the key pasted into D1 was derived for
 
 // ==========================================
 // 2. MESSAGES & UI HELPERS
@@ -65,6 +67,7 @@ function clearTransientOutputs() {
 
   $("d2PubOutput").hidden = true;
   $("d2PubOutText").value = "";
+  derivedKey = null;
 }
 
 function setActiveModeUI(mode) {
@@ -119,6 +122,7 @@ function clearD1LoginPanel() {
 function clearD1RegisterPanel() {
   $("regUser").value = "";
   $("regPubKey").value = "";
+  pastedUser = null;
   $("d1RegisterPanel").hidden = true;
 }
 
@@ -188,34 +192,51 @@ function refreshUserSelectAndInspector() {
 // ==========================================
 // 3. BIP-39 SEED GENERATION (12 WORDS)
 // ==========================================
+// Fail closed: without the full 2048-word list nothing is generated or accepted.
 function getWordlist() {
-  if (typeof BIP39_EN !== "undefined" && Array.isArray(BIP39_EN) && BIP39_EN.length >= 2048) {
-    return BIP39_EN.slice(0, 2048).map(w => w.trim().toLowerCase());
+  if (typeof BIP39_EN !== "undefined" && Array.isArray(BIP39_EN) && BIP39_EN.length === 2048) {
+    return BIP39_EN;
   }
-  return [
-    "abandon", "ability", "able", "about", "above", "absent", "absorb", "abstract",
-    "bridge", "crystal", "fire", "north", "river", "storm", "wolf", "zenith"
-  ];
+  return null;
 }
 
-function generateBip39Phrase(wordCount = 12) {
+// BIP-39, 12 words: 128 bits of entropy + 4 checksum bits (first bits of SHA-256).
+async function entropyToPhrase(entropy) {
   const words = getWordlist();
-  const maxValid = Math.floor(0x100000000 / words.length) * words.length;
-  const buf = new Uint32Array(1);
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", entropy));
+  let bits = 0n;
+  for (const b of entropy) bits = (bits << 8n) | BigInt(b);
+  bits = (bits << 4n) | BigInt(hash[0] >> 4);
   const chosen = [];
-  while (chosen.length < wordCount) {
-    crypto.getRandomValues(buf);
-    if (buf[0] < maxValid) chosen.push(words[buf[0] % words.length]);
-  }
+  for (let i = 11; i >= 0; i--) chosen.push(words[Number((bits >> BigInt(i * 11)) & 2047n)]);
   return chosen.join(" ");
 }
 
-function normalizeSeed(raw) {
-  if (typeof raw !== "string" || raw.length > 300) return null;
+async function generateBip39Phrase() {
+  if (!getWordlist()) throw new Error("BIP-39 wordlist not loaded");
+  return entropyToPhrase(crypto.getRandomValues(new Uint8Array(16)));
+}
+
+async function normalizeSeed(raw) {
+  const list = getWordlist();
+  if (!list || typeof raw !== "string" || raw.length > 300) return null;
   const words = raw.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  if (words.length < 12 || words.length > 24) return null;
-  if (!words.every(w => /^[a-z]{2,15}$/.test(w))) return null;
-  return words.join(" ");
+  if (words.length !== 12) return null;
+
+  let bits = 0n;
+  for (const w of words) {
+    const idx = list.indexOf(w);
+    if (idx < 0) return null;
+    bits = (bits << 11n) | BigInt(idx);
+  }
+  let tmp = bits >> 4n;
+  const entropy = new Uint8Array(16);
+  for (let i = 15; i >= 0; i--) {
+    entropy[i] = Number(tmp & 0xffn);
+    tmp >>= 8n;
+  }
+  const phrase = words.join(" ");
+  return (await entropyToPhrase(entropy)) === phrase ? phrase : null;
 }
 
 // ==========================================
@@ -431,7 +452,7 @@ $("d1Origin").onchange = () => {
     notify("err", "🚨 <strong>Unencrypted HTTP blocked:</strong> sign-in and registration are disabled without HTTPS.");
   } else if (origin.includes("phish")) {
     setActiveModeUI("login");
-    notify("wrn", "⚠️ <strong>Phishing site (S3):</strong> click <em>Sign In</em> to see D1 inject the fake origin and D2 block it mathematically.");
+    notify("wrn", "⚠️ <strong>Phishing site (S3):</strong> click <em>Sign In</em> to see D1 inject the fake origin and D2 fail to decrypt.");
   } else if (serverDB.get(origin).size === 0) {
     setActiveModeUI("register");
     notify("wrn", `ℹ️ <strong>${escHtml(origin)}</strong> is empty (0 users). Check Server Internal Data above or click <strong>Register</strong>.`);
@@ -525,7 +546,7 @@ $("btnVerifyLogin").onclick = () => {
   clearTransientOutputs();
 
   if (valid) {
-    notify("ok", `🎉 <strong>ACCESS GRANTED to ${escHtml(loggedUser)}!</strong> Challenge burned and D1 cleared all challenge data from screen &amp; memory.`);
+    notify("ok", `🎉 <strong>ACCESS GRANTED to ${escHtml(loggedUser)}!</strong> Challenge burned and D1 cleared all challenge data.`);
   } else {
     notify("err", "❌ Invalid or expired code. Challenge burned for security; click <strong>Sign In</strong> to generate a new one.");
   }
@@ -610,19 +631,19 @@ $("btnToggleD2Seed").onclick = () => {
 
 $("btnFillDemoSeed").onclick = () => {
   $("d2Seed").value = demoPaperWords;
-  notify("ok", "📝 Demo seed loaded into D2 (will be wiped after the operation finishes).");
+  notify("ok", "📝 Demo seed loaded into D2 (will be cleared after the operation finishes).");
 };
 
-$("btnNewRandomSeed").onclick = () => {
-  const fresh = generateBip39Phrase(12);
+$("btnNewRandomSeed").onclick = async () => {
+  const fresh = await generateBip39Phrase();
   $("d2Seed").value = fresh;
   setSeedVisibility(true);
-  notify("wrn", "🎲 Generated 12 new words on D2. Use them in <strong>Create Account</strong> for a new user (initial demo users use <em>Demo Seed</em>).");
+  notify("wrn", "🎲 Generated 12 new words on D2. <strong>Write them down first</strong>. Use them in <strong>Create Account</strong> for a new user (initial demo users use <em>Demo Seed</em>).");
 };
 
 $("btnDecryptD2").onclick = async () => {
-  const seed = normalizeSeed($("d2Seed").value);
-  if (!seed) return notify("err", "❌ Enter 12 valid BIP-39 words (a-z) on D2, or tap Demo Seed.");
+  const seed = await normalizeSeed($("d2Seed").value);
+  if (!seed) return notify("err", "❌ Invalid seed: enter 12 BIP-39 words with a valid checksum, or tap Demo Seed.");
 
   const qr = parseAndValidateQrPayload($("d2QrIn").value);
   if (!qr) {
@@ -666,7 +687,7 @@ $("btnDecryptD2").onclick = async () => {
     codeBox.textContent = dec(plain);
     copyBtn.hidden = false;
 
-    notify("ok", "✅ Decrypted &amp; <strong>D2 RAM wiped</strong>! 👇 Click <strong>Copy Code to D1</strong> below.");
+    notify("ok", "✅ Decrypted &amp; <strong>D2 inputs cleared</strong>! 👇 Click <strong>Copy Code to D1</strong> below.");
     scrollSmoothTo("d2LoginOutput", "nearest");
   } catch {
     $("d2Seed").value = "";
@@ -676,10 +697,10 @@ $("btnDecryptD2").onclick = async () => {
 
     banner.className = "msg-box err";
     codeBox.className = "big-code blocked";
-    codeBox.textContent = "ORIGIN MISMATCH · BLOCKED";
+    codeBox.textContent = "DECRYPTION FAILED";
     copyBtn.hidden = true;
 
-    notify("err", `🚨 <strong>PHISHING AUTOMATICALLY BLOCKED!</strong> D2 derived P-256 for <code>${escHtml(qr.origin)}</code> and decryption failed. Seed wiped from D2.`);
+    notify("err", `❌ <strong>Decryption failed:</strong> wrong seed, username, or origin mismatch (D2 derived the key for <code>${escHtml(qr.origin)}</code>). Seed cleared from D2.`);
     scrollSmoothTo("d2LoginOutput", "nearest");
   }
 };
@@ -694,8 +715,8 @@ $("btnCopyCodeToD1").onclick = () => {
 };
 
 $("btnD2GenPub").onclick = async () => {
-  const seed = normalizeSeed($("d2Seed").value);
-  if (!seed) return notify("err", "❌ Enter 12 valid BIP-39 words (a-z) on D2, or tap New 12 Words / Demo Seed.");
+  const seed = await normalizeSeed($("d2Seed").value);
+  if (!seed) return notify("err", "❌ Invalid seed: enter 12 BIP-39 words with a valid checksum, or tap New 12 Words / Demo Seed.");
 
   const origin = $("d2RegOrigin").value;
   const user = $("d2RegUser").value.trim().toLowerCase();
@@ -710,17 +731,39 @@ $("btnD2GenPub").onclick = async () => {
   $("d2Seed").value = "";
   setSeedVisibility(false);
   $("d2PubOutText").value = pubJson;
+  derivedKey = { origin, user };
   $("d2PubOutput").hidden = false;
 
-  notify("ok", `🗝️ Public Key derived for <strong>${escHtml(user)}</strong> on <strong>${escHtml(origin)}</strong> (Private key &amp; seed wiped from D2). 👇 Click <strong>Copy Public Key to D1</strong>.`);
+  notify("ok", `🗝️ Public Key derived for <strong>${escHtml(user)}</strong> on <strong>${escHtml(origin)}</strong> (seed cleared, key references dropped). 👇 Click <strong>Copy Public Key to D1</strong>.`);
   scrollSmoothTo("d2PubOutput", "nearest");
+};
+
+// A derived key is only valid for the exact website + username it was derived for.
+function discardDerivedKey() {
+  if (!derivedKey) return;
+  clearTransientOutputs();
+  notify("wrn", "⚠️ Website or username changed: derive the Public Key again.");
+}
+$("d2RegUser").oninput = discardDerivedKey;
+$("d2RegOrigin").onchange = discardDerivedKey;
+
+$("regUser").oninput = () => {
+  if (pastedUser && $("regUser").value.trim().toLowerCase() !== pastedUser) {
+    $("regPubKey").value = "";
+    pastedUser = null;
+    notify("wrn", "⚠️ Username changed: derive a new Public Key on D2 for this username.");
+  }
+};
+
+// Manual paste of the QR payload also enables decryption.
+$("d2QrIn").oninput = () => {
+  $("btnDecryptD2").disabled = !$("d2QrIn").value.trim();
 };
 
 $("btnCopyPubToD1").onclick = () => {
   const pubText = $("d2PubOutText").value.trim();
-  const regOrigin = $("d2RegOrigin").value;
-  const regUser = $("d2RegUser").value.trim().toLowerCase();
-  if (!pubText) return;
+  if (!pubText || !derivedKey) return;
+  const { origin: regOrigin, user: regUser } = derivedKey;
 
   $("d1Origin").value = regOrigin;
   refreshUserSelectAndInspector();
@@ -730,6 +773,7 @@ $("btnCopyPubToD1").onclick = () => {
   $("d1RegisterPanel").hidden = false;
   $("regUser").value = regUser;
   $("regPubKey").value = pubText;
+  pastedUser = regUser;
   $("d2RegUser").value = "";
 
   notify("ok", "📋 Username and Public Key pasted into D1. 👆 Click <strong>Confirm Server Registration</strong> above.");
@@ -743,7 +787,7 @@ async function seedInitialDemoServer() {
   serverDB.get("https://bank.example").clear();
   serverDB.get("https://mail.example").clear();
 
-  demoPaperWords = generateBip39Phrase(12);
+  demoPaperWords = await generateBip39Phrase();
   for (const uname of ["alex_personal", "alex_work"]) {
     const { publicJwk } = await deriveP256FromSeed(demoPaperWords, "https://bank.example", uname);
     serverDB.get("https://bank.example").set(uname, publicJwk);
@@ -774,10 +818,12 @@ $("btnResetDemo").onclick = resetDemo;
   if (!window.crypto.subtle) {
     return notify("err", "⚠️ Open this page over HTTPS or localhost to enable the Web Crypto API.");
   }
+  if (!getWordlist()) {
+    ["btnResetDemo", "btnNewRandomSeed", "btnFillDemoSeed", "btnD2GenPub", "btnShowLogin", "btnShowRegister"]
+      .forEach(id => { $(id).disabled = true; });
+    return notify("err", "🚨 <code>wordlist-en.js</code> did not load its 2048 words. Demo disabled: make sure the file is in the same folder and reload.");
+  }
   await seedInitialDemoServer();
   refreshUserSelectAndInspector();
   setActiveModeUI("login");
-  if (typeof BIP39_EN === "undefined" || !Array.isArray(BIP39_EN) || BIP39_EN.length < 2048) {
-    notify("wrn", "⚠️ <code>wordlist-en.js</code> did not load 2048 words; using fallback test words. Make sure it is in the same folder.");
-  }
 })();
