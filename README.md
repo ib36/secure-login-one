@@ -89,7 +89,7 @@ No authentication protocol is magic if the online client device is rooted. This 
 
 ## Roadmap
 
-### Phase 1 — Specification & Self-Contained Prototype (Completed · v1.0.0)
+### Phase 1 — Specification & Self-Contained Prototype (Completed · v1.0.0 - v1.1.0)
 * [x] **Stateless asymmetric core:** Deterministic `ECDH P-256` derivation on `D2`, full `ECIES` (`HKDF` + `AES-GCM` with `AAD`), and blind server `Sn`.
 * [x] **Anti-phishing & strict validation:** Browser-witnessed origin injection, HTTP blocking, NIST P-256 curve validation on `Sn`, and anti-takeover username rules.
 * [x] **Full Register & Sign-In lifecycle:** Multi-account domain isolation (`origin | username`), `60s` TTL challenges, and immediate UI clearing on `D1` and `D2`.
