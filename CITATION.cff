@@ -3,6 +3,7 @@ message: "If you reference or build upon this architecture, please cite it as be
 title: "Secure Login One: Passwordless, Stateless ECDH P-256 Authentication with Origin-Bound Anti-Phishing"
 version: "1.1.0"
 date-released: "2027-01-01"
+doi: 10.5281/zenodo.25876796
 license: "MIT"
 url: "https://ib36.github.io/secure-login-one"
 repository-code: "https://github.com/ib36/secure-login-one"
